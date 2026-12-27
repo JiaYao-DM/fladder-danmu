@@ -1,0 +1,336 @@
+name: Build 3 Platforms (Windows / Android / iOS)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Build mode (release requires Android keystore secrets; debug skips Android release signing)"
+        required: false
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
+      create_github_release:
+        description: "Create a GitHub Release with all 3 platform artifacts"
+        required: false
+        default: false
+        type: boolean
+      android_all_abis:
+        description: "Build all Android ABIs (arm64-v8a + armeabi-v7a + x86_64) instead of arm64-v8a only"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fetch-info:
+    name: Resolve Version & Flutter SDK
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.fetch.outputs.version_name }}
+      flutter_version: ${{ steps.fetch.outputs.flutter_version }}
+      build_mode: ${{ steps.fetch.outputs.build_mode }}
+      should_release: ${{ steps.fetch.outputs.should_release }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract pubspec and .fvmrc metadata
+        id: fetch
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION_NAME=$(grep '^version:' pubspec.yaml | head -n 1 | cut -d ':' -f2 | cut -d '+' -f1 | tr -d ' \r')
+          FLUTTER_VERSION=$(jq -r '.flutter' .fvmrc)
+
+          if [[ "${{ startsWith(github.ref, 'refs/tags/v') }}" == "true" ]]; then
+            BUILD_MODE="release"
+            SHOULD_RELEASE="true"
+          else
+            BUILD_MODE="${{ github.event.inputs.build_mode || 'release' }}"
+            SHOULD_RELEASE="${{ github.event.inputs.create_github_release || 'false' }}"
+          fi
+
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "flutter_version=${FLUTTER_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_mode=${BUILD_MODE}" >> "$GITHUB_OUTPUT"
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved: version=${VERSION_NAME}, flutter=${FLUTTER_VERSION}, mode=${BUILD_MODE}, release=${SHOULD_RELEASE}"
+
+  verify:
+    name: Analyze, Format & Unit Tests
+    needs: [fetch-info]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ needs.fetch-info.outputs.flutter_version }}
+          cache: true
+
+      - name: Get dependencies (locked)
+        run: flutter pub get --enforce-lockfile
+
+      - name: Generate l10n
+        run: flutter gen-l10n
+
+      - name: Check formatting on custom modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGETS=()
+          for dir in lib/playback_core lib/network_routes lib/danmaku lib/syncplay; do
+            if [[ -d "$dir" ]]; then
+              TARGETS+=("$dir")
+            fi
+          done
+          if [[ "${#TARGETS[@]}" -gt 0 ]]; then
+            dart format --output=none --set-exit-if-changed "${TARGETS[@]}"
+          else
+            echo "No custom module directories present yet; skipping module format check."
+          fi
+
+      - name: Static analysis
+        run: flutter analyze --no-pub
+
+      - name: Run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_TARGETS=("test/pip_manager_test.dart")
+          for dir in test/playback_core test/network_routes test/danmaku test/syncplay; do
+            if [[ -d "$dir" ]]; then
+              TEST_TARGETS+=("$dir")
+            fi
+          done
+          flutter test --no-pub "${TEST_TARGETS[@]}"
+
+  build-android:
+    name: Build Android (production)
+    needs: [fetch-info]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Decode release keystore
+        if: needs.fetch-info.outputs.build_mode == 'release'
+        env:
+          KEYSTORE_BASE_64: ${{ secrets.KEYSTORE_BASE_64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEYSTORE_ALIAS: ${{ secrets.RELEASE_KEYSTORE_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for var in KEYSTORE_BASE_64 RELEASE_KEYSTORE_PASSWORD RELEASE_KEYSTORE_ALIAS RELEASE_KEY_PASSWORD; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "::error::Missing required GitHub Actions secret: $var (configure repository secrets or run workflow_dispatch with build_mode=debug)"
+              exit 1
+            fi
+          done
+
+          printf '%s' "$KEYSTORE_BASE_64" | tr -d '\r\n' | base64 -d > android/app/keystore.jks
+          cat > android/app/key.properties <<EOF
+          storePassword=$RELEASE_KEYSTORE_PASSWORD
+          keyPassword=$RELEASE_KEY_PASSWORD
+          keyAlias=$RELEASE_KEYSTORE_ALIAS
+          EOF
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "zulu"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ needs.fetch-info.outputs.flutter_version }}
+          cache: true
+
+      - name: Get dependencies (locked)
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build Android APK (release)
+        if: needs.fetch-info.outputs.build_mode == 'release'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event.inputs.android_all_abis }}" == "true" ]]; then
+            flutter build apk --release --split-per-abi --build-number=${{ github.run_number }} --flavor production
+          else
+            flutter build apk --release --split-per-abi --target-platform android-arm64 --build-number=${{ github.run_number }} --flavor production
+          fi
+
+      - name: Build Android APK (debug)
+        if: needs.fetch-info.outputs.build_mode == 'debug'
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --debug --split-per-abi --target-platform android-arm64 --build-number=${{ github.run_number }} --flavor production
+
+      - name: Stage Android artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/app/outputs/android_artifacts
+          VERSION="${{ needs.fetch-info.outputs.version_name }}"
+          MODE="${{ needs.fetch-info.outputs.build_mode }}"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            SRC="build/app/outputs/flutter-apk/app-${abi}-production-${MODE}.apk"
+            if [[ -f "$SRC" ]]; then
+              cp "$SRC" "build/app/outputs/android_artifacts/FladderDanmu-Android-${VERSION}-${MODE}-${abi}.apk"
+            fi
+          done
+          if [[ -z "$(ls -A build/app/outputs/android_artifacts 2>/dev/null)" ]]; then
+            cp build/app/outputs/flutter-apk/*.apk build/app/outputs/android_artifacts/
+          fi
+          ls -lh build/app/outputs/android_artifacts/
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fladder-danmu-android
+          path: build/app/outputs/android_artifacts/*.apk
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x64 Portable + Installer)
+    needs: [fetch-info]
+    runs-on: windows-2022
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ needs.fetch-info.outputs.flutter_version }}
+          cache: true
+
+      - name: Get dependencies (locked)
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build Windows release
+        run: flutter build windows --release --build-number=${{ github.run_number }}
+
+      - name: Package Windows portable ZIP
+        shell: pwsh
+        run: |
+          $version = "${{ needs.fetch-info.outputs.version_name }}"
+          New-Item -ItemType Directory -Force -Path "build/windows_artifacts" | Out-Null
+          Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "build/windows_artifacts/FladderDanmu-Windows-${version}-Portable.zip" -Force
+
+      - name: Compile Inno Setup installer
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.2
+        with:
+          path: windows/windows_setup.iss
+          options: /O+ /DFLADDER_VERSION="${{ needs.fetch-info.outputs.version_name }}"
+
+      - name: Stage Windows installer
+        shell: pwsh
+        run: |
+          $version = "${{ needs.fetch-info.outputs.version_name }}"
+          $setup = Get-ChildItem -Path "windows/Output" -Filter "*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "Inno Setup executable not found in windows/Output" }
+          Copy-Item $setup.FullName "build/windows_artifacts/FladderDanmu-Windows-${version}-Setup.exe" -Force
+          Get-ChildItem "build/windows_artifacts"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fladder-danmu-windows
+          path: build/windows_artifacts/*
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS (production unsigned IPA)
+    needs: [fetch-info]
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ needs.fetch-info.outputs.flutter_version }}
+          cache: true
+
+      - name: Get dependencies (locked)
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build iOS archive (unsigned, production flavor)
+        run: flutter build ipa --no-codesign --flavor production --build-number=${{ github.run_number }}
+
+      - name: Package unsigned IPA (preserving framework symlinks)
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.fetch-info.outputs.version_name }}"
+          APP_DIR="build/ios/archive/Runner.xcarchive/Products/Applications"
+          OUT_DIR="${GITHUB_WORKSPACE}/build/ios_artifacts"
+          mkdir -p "$OUT_DIR"
+          cd "$APP_DIR"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R Runner.app Payload/
+          zip -qry "${OUT_DIR}/FladderDanmu-iOS-${VERSION}-Unsigned.ipa" Payload
+          ls -lh "$OUT_DIR"
+
+      - name: Upload iOS unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: fladder-danmu-ios
+          path: build/ios_artifacts/*.ipa
+          if-no-files-found: error
+
+  create-release:
+    name: Publish GitHub Release
+    needs: [fetch-info, verify, build-android, build-windows, build-ios]
+    if: needs.fetch-info.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: List staged release files
+        run: ls -lh release-artifacts/
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}-build.{1}', needs.fetch-info.outputs.version_name, github.run_number) }}
+          name: Fladder Danmu ${{ needs.fetch-info.outputs.version_name }} (build ${{ github.run_number }})
+          draft: false
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-artifacts/*.apk
+            release-artifacts/*.zip
+            release-artifacts/*.exe
+            release-artifacts/*.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

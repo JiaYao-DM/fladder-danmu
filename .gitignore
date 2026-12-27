@@ -51,7 +51,9 @@ app.*.map.json
 **/android/gradlew.bat
 **/android/**/GeneratedPluginRegistrant.java
 **/android/key.properties
+**/android/app/key.properties
 *.jks
+*.keystore
 local.properties
 **/.cxx/
 

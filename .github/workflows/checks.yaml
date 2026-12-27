@@ -1,47 +1,72 @@
-name: Flutter checks
+name: Flutter Checks
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
-      - develop
+      - main
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  linting:
-    name: Linting & Formatting
+  lint-and-test:
+    name: Analyze, Format & Unit Tests
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.1.1
+        uses: actions/checkout@v4
 
-      - name: Fetch version info
-        run: |
-          # Extract flutter_version from .fvmrc
-          FLUTTER_VERSION=$(jq -r '.flutter' .fvmrc)
-          echo "FLUTTER_VERSION=${FLUTTER_VERSION}" >> "$GITHUB_ENV"
+      - name: Read Flutter version from .fvmrc
+        id: fvm
         shell: bash
+        run: |
+          set -euo pipefail
+          FLUTTER_VERSION=$(jq -r '.flutter' .fvmrc)
+          echo "flutter_version=${FLUTTER_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2.16.0
+        uses: subosito/flutter-action@v2
         with:
           channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.fvm.outputs.flutter_version }}
           cache: true
-          cache-key: "flutter-:os:-:channel:-:version:-:arch:-:hash:"
-          cache-path: "${{ runner.tool_cache }}/flutter/:channel:-:version:-:arch:"
 
-      - name: Get dependencies
-        run: flutter pub get
+      - name: Get dependencies (locked)
+        run: flutter pub get --enforce-lockfile
 
-      - name: Setup Dart
-        uses: dart-lang/setup-dart@v1
+      - name: Generate l10n
+        run: flutter gen-l10n
 
-      - name: Analyze Flutter
-        uses: ValentinVignal/action-dart-analyze@v2.0
-        with:
-          emojis: false
-          fail-on: info
-          line-length: 120
+      - name: Format check on custom modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGETS=()
+          for dir in lib/playback_core lib/network_routes lib/danmaku lib/syncplay; do
+            if [[ -d "$dir" ]]; then
+              TARGETS+=("$dir")
+            fi
+          done
+          if [[ "${#TARGETS[@]}" -gt 0 ]]; then
+            dart format --output=none --set-exit-if-changed "${TARGETS[@]}"
+          fi
+
+      - name: Static analysis
+        run: flutter analyze --no-pub
+
+      - name: Unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_TARGETS=("test/pip_manager_test.dart")
+          for dir in test/playback_core test/network_routes test/danmaku test/syncplay; do
+            if [[ -d "$dir" ]]; then
+              TEST_TARGETS+=("$dir")
+            fi
+          done
+          flutter test --no-pub "${TEST_TARGETS[@]}"
