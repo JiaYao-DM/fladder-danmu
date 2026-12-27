@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:fladder/network_routes/widgets/route_settings_sheet.dart';
+import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/shared_provider.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
@@ -41,8 +43,20 @@ class _ClientSettingsPageState extends ConsumerState<ClientSettingsPage> {
     final clientSettings = ref.watch(clientSettingsProvider);
 
     return SettingsScaffold(
-      label: "Fladder",
+      label: "Fladder Danmu",
       items: [
+        ...settingsListGroup(
+          context,
+          const SettingsLabelDivider(label: '多线路与弹幕源'),
+          [
+            SettingsListTile(
+              label: const Text('多线路管理与配置分享'),
+              subLabel: Text(ref.watch(serverUrlProvider) ?? '配置局域网 / Tailscale / 公网 HTTPS 及 danmu-api'),
+              onTap: () => showRouteSettingsSheet(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         ...buildClientSettingsDownload(context, ref, setState),
         ...settingsListGroup(
           context,

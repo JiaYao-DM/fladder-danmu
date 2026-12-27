@@ -18,6 +18,7 @@ import 'package:fladder/models/items/media_streams_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/settings/subtitle_settings_model.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
+import 'package:fladder/network_routes/utils/log_redactor.dart';
 import 'package:fladder/providers/settings/subtitle_settings_provider.dart';
 import 'package:fladder/screens/video_player/video_player.dart' as video_screen;
 import 'package:fladder/util/subtitle_position_calculator.dart';
@@ -39,6 +40,7 @@ class LibMPV extends BasePlayer {
   bool _lowResourceMode = false;
 
   RestartableTimer? _retryTimer;
+  VoidCallback? onStreamRetryExhausted;
   DateTime _firstLoadAttempt = DateTime.now();
   final Duration _maxRetryDuration = const Duration(minutes: 1);
   final Duration _currentRetryDuration = const Duration(seconds: 5);
@@ -290,8 +292,9 @@ class LibMPV extends BasePlayer {
           log("Max retry duration reached, stopping retries.");
           _retryTimer?.cancel();
           _retryTimer = null;
+          onStreamRetryExhausted?.call();
         } else {
-          log("Retrying to load video $url");
+          log("Retrying to load video ${LogRedactor.redactUrl(url)}");
           await setStartPosition(startPosition);
           await _player?.open(mpv.Media(url), play: play);
           _retryTimer?.reset();

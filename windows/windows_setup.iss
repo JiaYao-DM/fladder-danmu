@@ -5,27 +5,27 @@
 #endif
 
 [Setup]
-AppId={{D573EDD5-117A-47AD-88AC-62C8EBD11DC7}
-AppName="Fladder"
+AppId={{7B4A9E21-4F3C-4D82-A915-2C8E6B1D0F43}
+AppName="Fladder Danmu"
 AppVersion={#FLADDER_VERSION}
-AppPublisher="DonutWare"
-AppPublisherURL="https://github.com/DonutWare/Fladder"
-AppSupportURL="https://github.com/DonutWare/Fladder"
-AppUpdatesURL="https://github.com/DonutWare/Fladder"
-DefaultDirName={localappdata}\Programs\Fladder
+AppPublisher="FladderDanmu"
+AppPublisherURL="https://github.com/JiaYao-DM/fladder-danmu"
+AppSupportURL="https://github.com/JiaYao-DM/fladder-danmu"
+AppUpdatesURL="https://github.com/JiaYao-DM/fladder-danmu"
+DefaultDirName={localappdata}\Programs\FladderDanmu
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-OutputBaseFilename=fladder_setup
+OutputBaseFilename=fladder_danmu_setup
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 
 SetupLogging=yes
 UninstallLogging=yes
-UninstallDisplayName="Fladder"
+UninstallDisplayName="Fladder Danmu"
 UninstallDisplayIcon={app}\fladder.exe
 SetupIconFile="{#SourcePath}\icons\production\fladder_icon.ico"
 LicenseFile="{#SourcePath}\LICENSE"
@@ -41,17 +41,17 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourcePath}\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Fladder"; Filename: "{app}\fladder.exe"
-Name: "{autodesktop}\Fladder"; Filename: "{app}\fladder.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Fladder Danmu"; Filename: "{app}\fladder.exe"
+Name: "{autodesktop}\Fladder Danmu"; Filename: "{app}\fladder.exe"; Tasks: desktopicon
 
 [Registry]
-Root: HKA; Subkey: "Software\Classes\fladder"; ValueType: string; ValueName: ""; ValueData: "URL:Fladder"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\fladder"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKA; Subkey: "Software\Classes\fladder\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\fladder.exe"",0"
-Root: HKA; Subkey: "Software\Classes\fladder\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\fladder.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\fladderdanmu"; ValueType: string; ValueName: ""; ValueData: "URL:Fladder Danmu"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\fladderdanmu"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\fladderdanmu\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\fladder.exe"",0"
+Root: HKA; Subkey: "Software\Classes\fladderdanmu\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\fladder.exe"" ""%1"""
 
 [Run]
-Filename: "{app}\fladder.exe"; Description: "{cm:LaunchProgram,Fladder}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\fladder.exe"; Description: "{cm:LaunchProgram,Fladder Danmu}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -61,9 +61,9 @@ begin
       begin
         if MsgBox('Would you like to delete the application''s data? This action cannot be undone. Synced files will remain unaffected.', mbConfirmation, MB_YESNO) = IDYES then
         begin
-            if DelTree(ExpandConstant('{localappdata}\DonutWare'), True, True, True) = False then
+            if DelTree(ExpandConstant('{localappdata}\FladderDanmu'), True, True, True) = False then
             begin
-                Log(ExpandConstant('{localappdata}\DonutWare could not be deleted. Skipping...'));
+                Log(ExpandConstant('{localappdata}\FladderDanmu could not be deleted. Skipping...'));
             end;
         end;
       end;

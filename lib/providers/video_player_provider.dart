@@ -12,6 +12,8 @@ import 'package:fladder/models/media_playback_model.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/playback_queue_state.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
+import 'package:fladder/playback_core/playback_command_coordinator.dart';
+import 'package:fladder/playback_core/playback_timeline.dart';
 import 'package:fladder/providers/low_resource_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
@@ -129,7 +131,15 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
   }
 
-  Future<bool> loadPlaybackItem(PlaybackModel model, Duration startPosition) async {
+  Future<bool> loadPlaybackItem(
+    PlaybackModel model,
+    Duration startPosition, {
+    bool? autoPlay,
+  }) async {
+    final coordinator = ref.read(playbackCommandCoordinatorProvider);
+    final effectiveAutoPlay = autoPlay ?? !coordinator.suppressAutoPlayOnLoad;
+    coordinator.advanceEpoch();
+
     ref.read(playBackModel)?.dispose();
     await state.stop(keepMediaSession: true);
     ref.read(playbackRateProvider.notifier).state = 1.0;
@@ -138,11 +148,13 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final useMinimizedPlayer =
         model.item.type == FladderItemType.audio || model.mediaStreams?.videoStreams.isEmpty == true;
     final effectiveStartPosition = await model.resolvedStartPosition(startPosition);
+    ref.read(playbackTimelineProvider).resetForNewItem(startPosition: effectiveStartPosition);
 
     mediaState.update((state) => state.copyWith(
           state: useMinimizedPlayer ? VideoPlayerState.minimized : VideoPlayerState.fullScreen,
           fullScreen: !useMinimizedPlayer,
           buffering: true,
+          playing: effectiveAutoPlay,
           errorPlaying: false,
           skippedSegments: {},
           position: effectiveStartPosition,
@@ -154,7 +166,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
     if (media != null) {
       ref.read(playBackModel.notifier).update((state) => newPlaybackModel);
-      await state.loadVideo(model, effectiveStartPosition, true);
+      await state.loadVideo(model, effectiveStartPosition, effectiveAutoPlay);
       await state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
 
       await state.setAudioTrack(null, model);
@@ -163,11 +175,14 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(
             state: useMinimizedPlayer ? VideoPlayerState.minimized : VideoPlayerState.fullScreen,
             buffering: true,
+            playing: effectiveAutoPlay,
             errorPlaying: false,
             skippedSegments: {},
           ));
 
-      await state.play();
+      if (effectiveAutoPlay) {
+        await state.executePlayDirect();
+      }
       return true;
     }
 

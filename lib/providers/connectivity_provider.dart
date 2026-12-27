@@ -9,8 +9,15 @@ import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:fladder/models/media_playback_model.dart';
+import 'package:fladder/network_routes/models/server_route_profile.dart';
+import 'package:fladder/network_routes/providers/route_profile_provider.dart';
+import 'package:fladder/network_routes/services/playback_stream_recovery.dart';
+import 'package:fladder/network_routes/services/route_selector.dart';
+import 'package:fladder/network_routes/utils/log_redactor.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
+import 'package:fladder/providers/video_player_provider.dart';
 import 'package:fladder/services/local_network_permission.dart';
 
 part 'connectivity_provider.g.dart';
@@ -56,6 +63,16 @@ class ConnectivityStatus extends _$ConnectivityStatus {
       },
     );
 
+    ref.listen(
+      activeServerRouteProfileProvider,
+      (previous, next) {
+        if (previous?.serverId != next?.serverId ||
+            previous?.jellyfinRoutes.length != next?.jellyfinRoutes.length) {
+          checkConnectivity(immediate: true);
+        }
+      },
+    );
+
     final subscription = Connectivity().onConnectivityChanged.listen((results) {
       _handleHardwareChange(results);
     });
@@ -72,9 +89,28 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     return ConnectionState.mobile;
   }
 
-  Future<void> checkConnectivity({bool immediate = false}) async {
+  Future<void> checkConnectivity({
+    bool immediate = false,
+    bool forceSwitch = false,
+    bool recoverPlaybackOnSwitch = false,
+  }) async {
     final results = await Connectivity().checkConnectivity().catchError((_) => [ConnectivityResult.ethernet]);
-    _handleHardwareChange(results, immediate: immediate);
+    _handleHardwareChange(
+      results,
+      immediate: immediate,
+      forceSwitch: forceSwitch,
+      recoverPlaybackOnSwitch: recoverPlaybackOnSwitch,
+    );
+  }
+
+  /// Triggered when an active stream fails or the user explicitly switches routes.
+  Future<void> failoverAndRecoverPlayback() async {
+    await checkConnectivity(
+      immediate: true,
+      forceSwitch: true,
+      recoverPlaybackOnSwitch: true,
+    );
+    await waitForProbe();
   }
 
   Future<void> checkConnectivityThrottled() async {
@@ -85,7 +121,12 @@ class ConnectivityStatus extends _$ConnectivityStatus {
 
   Future<void> waitForProbe() async => _probeCompleter?.future;
 
-  void _handleHardwareChange(List<ConnectivityResult> results, {bool immediate = false}) {
+  void _handleHardwareChange(
+    List<ConnectivityResult> results, {
+    bool immediate = false,
+    bool forceSwitch = false,
+    bool recoverPlaybackOnSwitch = false,
+  }) {
     final hardwareState = _parseHardwareState(results);
 
     if (hardwareState == ConnectionState.offline) {
@@ -96,29 +137,117 @@ class ConnectivityStatus extends _$ConnectivityStatus {
       return;
     }
 
-    _queueProbe(hardwareState, immediate: immediate);
+    _queueProbe(
+      hardwareState,
+      immediate: immediate,
+      forceSwitch: forceSwitch,
+      recoverPlaybackOnSwitch: recoverPlaybackOnSwitch,
+    );
   }
 
-  void _queueProbe(ConnectionState candidateState, {bool immediate = false}) {
+  void _queueProbe(
+    ConnectionState candidateState, {
+    bool immediate = false,
+    bool forceSwitch = false,
+    bool recoverPlaybackOnSwitch = false,
+  }) {
     _debounceTimer?.cancel();
     final id = ++_probeId;
     _probeCompleter ??= Completer<void>();
 
     if (immediate) {
-      unawaited(_probeReachability(id, candidateState));
+      unawaited(
+        _probeReachability(
+          id,
+          candidateState,
+          forceSwitch: forceSwitch,
+          recoverPlaybackOnSwitch: recoverPlaybackOnSwitch,
+        ),
+      );
     } else {
       _debounceTimer = Timer(
         const Duration(milliseconds: 500),
-        () => unawaited(_probeReachability(id, candidateState)),
+        () => unawaited(
+          _probeReachability(
+            id,
+            candidateState,
+            forceSwitch: forceSwitch,
+            recoverPlaybackOnSwitch: recoverPlaybackOnSwitch,
+          ),
+        ),
       );
     }
   }
 
-  Future<void> _probeReachability(int id, ConnectionState candidateState) async {
+  Future<void> _probeReachability(
+    int id,
+    ConnectionState candidateState, {
+    bool forceSwitch = false,
+    bool recoverPlaybackOnSwitch = false,
+  }) async {
     _lastProbe = DateTime.now();
     try {
       final user = ref.read(userProvider);
-      if (user == null) return;
+      if (user == null) {
+        ref.read(activeRouteUrlProvider.notifier).state = null;
+        ref.read(activeRouteIdProvider.notifier).state = null;
+        return;
+      }
+
+      final profile = ref.read(activeServerRouteProfileProvider);
+      final expectedServerId = user.credentials.serverId;
+      final previousUrl = ref.read(serverUrlProvider);
+
+      final playbackUi = ref.read(mediaPlaybackProvider);
+      final hasActiveOnlinePlayback = ref.read(playBackModel) != null &&
+          playbackUi.state != VideoPlayerState.disposed &&
+          (playbackUi.playing || playbackUi.buffering);
+
+      if (profile != null && profile.orderedEnabledJellyfinRoutes.isNotEmpty) {
+        final currentRouteId = ref.read(activeRouteIdProvider) ?? profile.activeJellyfinRouteId;
+        final currentRoute = profile.routeById(currentRouteId);
+
+        final selector = RouteSelector(
+          hasLocalNetworkPermission: () async {
+            final permission = await checkLocalNetworkPermission();
+            return permission == LocalNetworkPermissionStatus.granted;
+          },
+          probeRoute: (route, timeout) => _probeRouteEndpoint(route, timeout),
+        );
+
+        final outcome = await selector.selectRoute(
+          profile: profile,
+          expectedServerId: expectedServerId,
+          currentActiveRoute: currentRoute,
+          isPlaybackActive: hasActiveOnlinePlayback,
+          forceSwitch: forceSwitch,
+        );
+
+        if (_probeId != id) return;
+
+        ref.read(lastRouteProbeAttemptsProvider.notifier).state = outcome.attempts;
+
+        final selected = outcome.selected;
+        if (selected != null) {
+          final normalizedSelectedUrl = normalizeUrl(selected.baseUrl);
+          ref.read(activeRouteUrlProvider.notifier).state = normalizedSelectedUrl;
+          ref.read(activeRouteIdProvider.notifier).state = selected.id;
+          _updateState(candidateState, isLocal: selected.kind == RouteKind.lan);
+
+          final routeChanged = previousUrl != null &&
+              previousUrl.isNotEmpty &&
+              normalizeUrl(previousUrl) != normalizedSelectedUrl;
+          if (hasActiveOnlinePlayback && (recoverPlaybackOnSwitch || routeChanged)) {
+            unawaited(ref.read(playbackStreamRecoveryProvider).recoverActiveStream(force: recoverPlaybackOnSwitch));
+          }
+          return;
+        }
+
+        if (_probeId == id) {
+          _updateState(ConnectionState.offline, isLocal: false);
+        }
+        return;
+      }
 
       final localUrl = user.credentials.localUrl;
       if (localUrl != null && localUrl.isNotEmpty) {
@@ -128,7 +257,8 @@ class ConnectivityStatus extends _$ConnectivityStatus {
 
           if (_probeId != id) return;
 
-          if (localConnection?.id == user.credentials.serverId) {
+          if (localConnection != null && RouteSelector.matchesServerId(expectedServerId, localConnection.id)) {
+            ref.read(activeRouteUrlProvider.notifier).state = normalizeUrl(localUrl);
             _updateState(candidateState, isLocal: true);
             return;
           }
@@ -143,7 +273,8 @@ class ConnectivityStatus extends _$ConnectivityStatus {
 
         if (_probeId != id) return;
 
-        if (checkServer != null) {
+        if (checkServer != null && RouteSelector.matchesServerId(expectedServerId, checkServer.id)) {
+          ref.read(activeRouteUrlProvider.notifier).state = normalizeUrl(remoteUrl);
           _updateState(candidateState, isLocal: false);
           return;
         }
@@ -157,6 +288,28 @@ class ConnectivityStatus extends _$ConnectivityStatus {
         _resolveProbe();
       }
     }
+  }
+
+  Future<RouteProbeResult> _probeRouteEndpoint(ServerRouteEndpoint route, Duration timeout) async {
+    final normalized = normalizeUrl(route.baseUrl);
+    if (normalized.isEmpty) {
+      return const RouteProbeResult(reachable: false, error: 'empty_url');
+    }
+    final sw = Stopwatch()..start();
+    final info = await fetchSystemInfoDynamic(normalized, timeout: timeout);
+    sw.stop();
+    if (info == null) {
+      return RouteProbeResult(
+        reachable: false,
+        latencyMs: sw.elapsedMilliseconds,
+        error: 'unreachable',
+      );
+    }
+    return RouteProbeResult(
+      reachable: true,
+      serverId: info.id,
+      latencyMs: sw.elapsedMilliseconds,
+    );
   }
 
   void _updateState(ConnectionState newState, {required bool isLocal}) {
@@ -180,20 +333,23 @@ class ConnectivityStatus extends _$ConnectivityStatus {
   }
 }
 
-Future<PublicSystemInfo?> fetchSystemInfoDynamic(String baseUrl) async {
+Future<PublicSystemInfo?> fetchSystemInfoDynamic(
+  String baseUrl, {
+  Duration timeout = const Duration(seconds: 2),
+}) async {
   if (baseUrl.isEmpty) return null;
   try {
     final uri = buildServerUriFromBase(baseUrl, pathSegments: const ['System', 'Info', 'Public']);
     if (uri == null) return null;
 
-    final response = await http.get(uri).timeout(const Duration(seconds: 2));
+    final response = await http.get(uri).timeout(timeout);
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return PublicSystemInfo.fromJson(jsonDecode(response.body));
     }
     return null;
   } catch (e) {
-    log(e.toString());
+    log(LogRedactor.redactText(e.toString()));
     return null;
   }
 }

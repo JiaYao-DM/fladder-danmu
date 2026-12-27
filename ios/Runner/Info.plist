@@ -5,7 +5,7 @@
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
 		<key>CFBundleDisplayName</key>
-		<string>Fladder</string>
+		<string>Fladder Danmu</string>
 		<key>CFBundleExecutable</key>
 		<string>$(EXECUTABLE_NAME)</string>
 		<key>CFBundleIdentifier</key>
@@ -13,7 +13,7 @@
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
-		<string>Fladder</string>
+		<string>Fladder Danmu</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
@@ -75,17 +75,30 @@
 			<string>fetch</string>
 		</array>
 
-		<!-- URL scheme for deep linking (example: fladder://details?id=xyz) -->
+		<!-- Network and camera permissions for multi-route LAN/Tailscale HTTP and config QR import -->
+		<key>NSLocalNetworkUsageDescription</key>
+		<string>Fladder Danmu needs local network access to connect to your home Jellyfin and danmaku servers.</string>
+		<key>NSCameraUsageDescription</key>
+		<string>Fladder Danmu uses the camera to scan server route configuration QR codes.</string>
+		<key>NSAppTransportSecurity</key>
+		<dict>
+			<key>NSAllowsArbitraryLoads</key>
+			<true/>
+			<key>NSAllowsLocalNetworking</key>
+			<true/>
+		</dict>
+
+		<!-- URL scheme for deep linking (example: fladderdanmu://details?id=xyz) -->
 		<key>FlutterDeepLinkingEnabled</key>
 		<false/>
 		<key>CFBundleURLTypes</key>
 		<array>
 			<dict>
 				<key>CFBundleURLName</key>
-				<string>fladder</string>
+				<string>fladderdanmu</string>
 				<key>CFBundleURLSchemes</key>
 				<array>
-					<string>fladder</string>
+					<string>fladderdanmu</string>
 				</array>
 			</dict>
 		</array>

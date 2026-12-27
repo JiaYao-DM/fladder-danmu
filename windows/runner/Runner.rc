@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "DonutWare" "\0"
-            VALUE "FileDescription", "fladder" "\0"
+            VALUE "CompanyName", "FladderDanmu" "\0"
+            VALUE "FileDescription", "Fladder Danmu" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "nl.jknaapen.fladder" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2025 DonutWare. All rights reserved." "\0"
+            VALUE "InternalName", "io.personal.fladderdanmu" "\0"
+            VALUE "LegalCopyright", "Based on Fladder (Copyright (C) 2025 DonutWare, GPL-3.0)." "\0"
             VALUE "OriginalFilename", "fladder.exe" "\0"
-            VALUE "ProductName", "fladder" "\0"
+            VALUE "ProductName", "Fladder Danmu" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

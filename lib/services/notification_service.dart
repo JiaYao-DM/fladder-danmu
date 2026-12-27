@@ -12,7 +12,7 @@ class NotificationService {
   NotificationService._();
 
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
-  static const String _channelId = 'fladder_updates';
+  static const String _channelId = 'fladder_danmu_updates';
   static const String _channelName = 'Update notifications';
   static const String _channelDesc = 'Notifications for newly added items';
 
@@ -31,9 +31,9 @@ class NotificationService {
     final darwin = const DarwinInitializationSettings();
     final linux = const LinuxInitializationSettings(defaultActionName: 'Open notification');
     final windows = const WindowsInitializationSettings(
-      appName: 'Fladder',
-      appUserModelId: 'nl.jknaapen.fladder',
-      guid: 'd49b0314-ee7a-4626-bf79-97cdb8a991bb',
+      appName: 'Fladder Danmu',
+      appUserModelId: 'io.personal.fladderdanmu',
+      guid: 'c2f8741e-5a19-4c8d-9b32-81a6e3f04d7a',
     );
 
     await _plugin.initialize(

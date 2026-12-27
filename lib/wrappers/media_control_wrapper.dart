@@ -21,8 +21,11 @@ import 'package:fladder/models/playback/audio_url_resolver.dart';
 import 'package:fladder/models/playback/playback_model.dart';
 import 'package:fladder/models/playback/playback_queue_state.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
+import 'package:fladder/playback_core/playback_command_coordinator.dart';
+import 'package:fladder/playback_core/playback_timeline.dart';
 import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/audio_lyrics_provider.dart';
+import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/live_tv_provider.dart';
 import 'package:fladder/providers/low_resource_provider.dart';
 import 'package:fladder/providers/settings/client_settings_provider.dart';
@@ -104,7 +107,7 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
         await AudioService.init(
           builder: () => this,
           config: const AudioServiceConfig(
-            androidNotificationChannelId: 'nl.jknaapen.fladder.channel.playback',
+            androidNotificationChannelId: 'io.personal.fladderdanmu.channel.playback',
             androidNotificationChannelName: 'Media playback',
             androidNotificationIcon: 'drawable/ic_notification',
             androidNotificationOngoing: true,
@@ -143,6 +146,11 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
     }
 
     _player = newPlayer;
+    if (newPlayer is LibMPV) {
+      newPlayer.onStreamRetryExhausted = () {
+        unawaited(ref.read(connectivityStatusProvider.notifier).failoverAndRecoverPlayback());
+      };
+    }
     await newPlayer.init(
       ref.read(videoPlayerSettingsProvider),
       lowResourceMode: ref.read(lowResourceModeProvider),
@@ -342,6 +350,16 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   @override
   Future<void> pause() async {
+    await ref.read(playbackCommandCoordinatorProvider).submit(
+          const PlaybackCommandRequest(
+            kind: PlaybackCommandKind.pause,
+            source: PlaybackCommandSource.local,
+          ),
+          executePauseDirect,
+        );
+  }
+
+  Future<void> executePauseDirect() async {
     if (_isStopped) return;
     final model = ref.read(playBackModel);
     if (model == null || !(_player?.lastState.playing == true)) return;
@@ -365,6 +383,16 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   @override
   Future<void> play() async {
+    await ref.read(playbackCommandCoordinatorProvider).submit(
+          const PlaybackCommandRequest(
+            kind: PlaybackCommandKind.play,
+            source: PlaybackCommandSource.local,
+          ),
+          executePlayDirect,
+        );
+  }
+
+  Future<void> executePlayDirect() async {
     final playBackItem = ref.read(playBackModel.select((value) => value?.item));
     if (playBackItem is AudioModel) {
       _isStopped = false;
@@ -535,6 +563,16 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   }
 
   Future<void> playOrPause() async {
+    await ref.read(playbackCommandCoordinatorProvider).submit(
+          const PlaybackCommandRequest(
+            kind: PlaybackCommandKind.playOrPause,
+            source: PlaybackCommandSource.local,
+          ),
+          executePlayOrPauseDirect,
+        );
+  }
+
+  Future<void> executePlayOrPauseDirect() async {
     await _player?.playOrPause();
     if (_isStopped) return;
     final playing = _player?.lastState.playing ?? false;
@@ -586,8 +624,20 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   }
 
   @override
-  Future<void> seek(Duration position) {
-    _player?.seek(position);
+  Future<void> seek(Duration position) async {
+    await ref.read(playbackCommandCoordinatorProvider).submit(
+          PlaybackCommandRequest(
+            kind: PlaybackCommandKind.seek,
+            source: PlaybackCommandSource.local,
+            position: position,
+          ),
+          () => executeSeekDirect(position),
+        );
+  }
+
+  Future<void> executeSeekDirect(Duration position) async {
+    await _player?.seek(position);
+    ref.read(playbackTimelineProvider).notifySeekApplied(position);
     if (_player?.lastState.playing == false) {
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
     }
@@ -595,14 +645,35 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
   }
 
   @override
-  Future<void> setSpeed(double speed) {
-    _player?.setSpeed(speed);
+  Future<void> setSpeed(double speed) async {
+    await ref.read(playbackCommandCoordinatorProvider).submit(
+          PlaybackCommandRequest(
+            kind: PlaybackCommandKind.setSpeed,
+            source: PlaybackCommandSource.local,
+            speed: speed,
+          ),
+          () => executeSetSpeedDirect(speed),
+        );
+  }
+
+  Future<void> executeSetSpeedDirect(double speed) async {
+    await _player?.setSpeed(speed);
     return super.setSpeed(speed);
   }
 
   //Native player calls
   @override
   Future<void> loadNextVideo() async {
+    await ref.read(playbackCommandCoordinatorProvider).submit(
+          const PlaybackCommandRequest(
+            kind: PlaybackCommandKind.nextItem,
+            source: PlaybackCommandSource.local,
+          ),
+          executeLoadNextVideoDirect,
+        );
+  }
+
+  Future<void> executeLoadNextVideoDirect() async {
     final nextVideo = ref.read(playBackModel.select((value) => value?.nextVideo));
     final buffering = ref.read(mediaPlaybackProvider.select((value) => value.buffering));
     if (nextVideo != null && !buffering) ref.read(playbackModelHelper).loadNewVideo(nextVideo);
@@ -610,6 +681,16 @@ class MediaControlsWrapper extends BaseAudioHandler implements VideoPlayerContro
 
   @override
   Future<void> loadPreviousVideo() async {
+    await ref.read(playbackCommandCoordinatorProvider).submit(
+          const PlaybackCommandRequest(
+            kind: PlaybackCommandKind.previousItem,
+            source: PlaybackCommandSource.local,
+          ),
+          executeLoadPreviousVideoDirect,
+        );
+  }
+
+  Future<void> executeLoadPreviousVideoDirect() async {
     final previousVideo = ref.read(playBackModel.select((value) => value?.previousVideo));
     final buffering = ref.read(mediaPlaybackProvider.select((value) => value.buffering));
     if (previousVideo != null && !buffering) ref.read(playbackModelHelper).loadNewVideo(previousVideo);

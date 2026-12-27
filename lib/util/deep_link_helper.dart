@@ -6,7 +6,7 @@ import 'package:auto_route/auto_route.dart' show DeepLink, PageRouteInfo;
 
 import 'package:fladder/routes/auto_router.gr.dart';
 
-const String deepLinkScheme = 'fladder';
+const String deepLinkScheme = 'fladderdanmu';
 
 FutureOr<DeepLink> deepLinkBuilder(Uri? payload) {
   final route = payloadToRoute(payload);
@@ -113,7 +113,7 @@ class AuthLinkData {
       );
 
   static AuthLinkData? parse(String encoded) {
-    String removeUrlPrefix = encoded.trim().replaceFirst(RegExp(r'^fladder:\/\/\/?login\?authLink='), '');
+    String removeUrlPrefix = encoded.trim().replaceFirst(RegExp(r'^(fladderdanmu|fladder):\/\/\/?login\?authLink='), '');
     try {
       final pad = removeUrlPrefix.length % 4;
       if (pad != 0) {

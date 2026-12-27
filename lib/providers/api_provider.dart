@@ -10,6 +10,8 @@ import 'package:punycoder/punycoder.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:fladder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:fladder/network_routes/providers/route_profile_provider.dart';
+import 'package:fladder/network_routes/utils/log_redactor.dart';
 import 'package:fladder/providers/auth_provider.dart';
 import 'package:fladder/providers/connectivity_provider.dart';
 import 'package:fladder/providers/service_provider.dart';
@@ -17,12 +19,15 @@ import 'package:fladder/providers/user_provider.dart';
 part 'api_provider.g.dart';
 
 final serverUrlProvider = StateProvider<String?>((ref) {
+  final activeMultiRouteUrl = ref.watch(activeRouteUrlProvider);
   final localUrlAvailable = ref.watch(localConnectionAvailableProvider);
   final userCredentials = ref.watch(userProvider.select((value) => value?.credentials));
   final tempUrl = ref.watch(authProvider.select((value) => value.serverLoginModel?.tempCredentials.url));
   String? newUrl;
 
-  if (localUrlAvailable && userCredentials?.localUrl?.isNotEmpty == true) {
+  if (userCredentials != null && activeMultiRouteUrl != null && activeMultiRouteUrl.isNotEmpty) {
+    newUrl = activeMultiRouteUrl;
+  } else if (localUrlAvailable && userCredentials?.localUrl?.isNotEmpty == true) {
     newUrl = userCredentials?.localUrl;
   } else if (userCredentials?.url.isNotEmpty == true) {
     newUrl = userCredentials?.url;
@@ -292,7 +297,8 @@ class JellyResponse implements Interceptor {
     final Response<BodyType> response = await chain.proceed(chain.request);
 
     if (!response.isSuccessful) {
-      log('x- ${response.base.statusCode} - ${response.base.reasonPhrase} - ${response.error} - ${response.base.request?.method} ${response.base.request?.url.toString()}');
+      final safeUrl = LogRedactor.redactUrl(response.base.request?.url.toString() ?? '');
+      log('x- ${response.base.statusCode} - ${response.base.reasonPhrase} - ${response.error} - ${response.base.request?.method} $safeUrl');
     }
     if (response.statusCode == 404) {
       chopperLogger.severe('404 NOT FOUND');
