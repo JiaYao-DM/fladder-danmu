@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:fladder/danmaku/models/danmaku_settings.dart';
 import 'package:fladder/network_routes/models/server_route_profile.dart';
 import 'package:fladder/network_routes/services/config_share_codec.dart';
 import 'package:fladder/network_routes/services/secure_token_store.dart';
@@ -157,6 +158,62 @@ void main() {
         expect(await store.readDanmuToken('s2'), isNull);
         await store.deleteDanmuToken('s1');
         expect(await store.readDanmuToken('s1'), isNull);
+      },
+    );
+
+    test(
+      'DanmakuSettings shareable preferences round-trip preserves local filters and offsets',
+      () async {
+        const exportedSettings = DanmakuSettings(
+          enabled: true,
+          fontSize: 22.0,
+          opacity: 0.72,
+          displayArea: 0.5,
+          bottomSubtitleAvoidanceRatio: 0.18,
+          scrollDurationSec: 9.5,
+          strokeWidth: 2.0,
+          preventOverlap: false,
+          hideTop: true,
+          maxPerSecond: 12,
+          blockedKeywords: ['private-filter'],
+          itemOffsetsMs: {'item-secret': 2500},
+        );
+
+        final bundle = ShareableConfigBundle(
+          serverId: 'server-abc-123',
+          danmakuPreferences: exportedSettings.toShareablePreferences(),
+        );
+        final code = ConfigShareCodec.encodePlain(bundle);
+        final decoded = await ConfigShareCodec.decode(code);
+
+        expect(
+          decoded.danmakuPreferences.containsKey('blockedKeywords'),
+          isFalse,
+        );
+        expect(
+          decoded.danmakuPreferences.containsKey('itemOffsetsMs'),
+          isFalse,
+        );
+
+        const recipientLocal = DanmakuSettings(
+          fontSize: 16.0,
+          blockedKeywords: ['keep-my-filter'],
+          itemOffsetsMs: {'local-ep': -1000},
+        );
+        final merged = recipientLocal.applyShareablePreferences(
+          decoded.danmakuPreferences,
+        );
+        expect(merged.fontSize, 22.0);
+        expect(merged.opacity, 0.72);
+        expect(merged.displayArea, 0.5);
+        expect(merged.bottomSubtitleAvoidanceRatio, 0.18);
+        expect(merged.scrollDurationSec, 9.5);
+        expect(merged.strokeWidth, 2.0);
+        expect(merged.preventOverlap, isFalse);
+        expect(merged.hideTop, isTrue);
+        expect(merged.maxPerSecond, 12);
+        expect(merged.blockedKeywords, ['keep-my-filter']);
+        expect(merged.itemOffsetsMs, {'local-ep': -1000});
       },
     );
   });

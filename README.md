@@ -1,151 +1,86 @@
-
 <h1 align="center">
   <br>
-    <a href="https://github.com/DonutWare/Fladder"><img src="https://raw.githubusercontent.com/DonutWare/Fladder/refs/heads/develop/icons/production/fladder_macos_icon.png" alt="Fladder" width="200"></a>
-  <br>
-  Fladder
+  Fladder Danmu
   <br>
 </h1>
 
-<h4 align="center">A cross-platform Jellyfin Frontend built on top of <a href="https://flutter.dev/" target="_blank">Flutter</a>.</h4>
+<h4 align="center">
+  A cross-platform Jellyfin client with dual-source Danmaku, multi-route failover, and Jellyfin 10.10.7 native SyncPlay — forked from <a href="https://github.com/DonutWare/Fladder">DonutWare/Fladder</a>.
+</h4>
 
 <p align="center">
-  <a href="#key-features">Key Features</a> •
-  <a href="#screenshots">Screenshots</a> •
-  <a href="#planned-features">Planned Features</a> •
-  <a href="#download">Download</a> •
-  <a href="#how-to-contribute">Contributing</a> •
-  <a href="#credits">Credits</a> •
-  <a href="#license">License</a>
+  <a href="https://github.com/JiaYao-DM/fladder-danmu/actions/workflows/checks.yaml">
+    <img src="https://github.com/JiaYao-DM/fladder-danmu/actions/workflows/checks.yaml/badge.svg?branch=main" alt="Flutter Checks">
+  </a>
+  <a href="https://github.com/JiaYao-DM/fladder-danmu/actions/workflows/release-3platforms.yml">
+    <img src="https://github.com/JiaYao-DM/fladder-danmu/actions/workflows/release-3platforms.yml/badge.svg" alt="Build 3 Platforms">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License: GPL-3.0">
+  </a>
 </p>
 
-<div align="center">
-  
-  [![Build](https://github.com/DonutWare/Fladder/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/DonutWare/Fladder/actions/workflows/build.yml)
-  [![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/DonutWare/fladder/total)](https://github.com/DonutWare/Fladder/releases/latest)
-  [![GitHub Release](https://img.shields.io/github/v/release/DonutWare/fladder?display_name=tag)](https://github.com/DonutWare/Fladder/releases/latest)
-  [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-%23FE5196?logo=conventionalcommits&logoColor=white)](https://conventionalcommits.org)
-  
-</div>
+---
 
+## Overview
 
+**Fladder Danmu** is a personal GPL-3.0 derivative of [DonutWare/Fladder](https://github.com/DonutWare/Fladder) (pinned at upstream `develop@de564a66414e04212e388f2278cee6afd91e1ca2`), focused on **Windows**, **Android**, and **iOS** playback with independent app identifiers (`io.personal.fladderdanmu`) so it can be installed side-by-side alongside official Fladder without conflicts.
 
-## Key Features
+### Key Additions Over Upstream Fladder
 
-* Play media – Stream or sync content locally to your device
-* Manage your library – Refresh content and edit metadata
-* Multiple profiles – add multiple users or different servers easily switching between
-* Direct, Transcode and Offline playback
-* Media segments skipping (Intro/Credits etc.)
-* Trickplay support (timeline scrubbing)
-* Dark/Light mode and multiple color styles to pick
-* Simple comic book format reading support (.cbz, .cbr)
-* Sync items for all platforms
-* Download items and keep progress in sync
-* Keyboard shortcuts
-* Adaptive layout for all platforms
-* Next-up overview when watching a queue
-* Server management
-* Seerr/Jellyseerr integration
-* Platforms
-  - Android + TV
-  - Web + Docker
-  - macOS
-  - Windows 
-  - iOS 
-  - Linux 
- 
-## Screenshots
-<details close>
-  <summary>Mobile</summary>
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Dashboard.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Details.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Details_2.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Favourites.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Library.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Library_Search.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Resume_Tab.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Sync.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Settings.png?raw=true" alt="Fladder" width="200">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Mobile/Player.png?raw=true" alt="Fladder" width="1280">  
-</details>
+1. **Multi-Route Networking & Failover (`lib/network_routes/`)**
+   - Supports multiple endpoints per Jellyfin server (LAN HTTP, Tailscale/WireGuard HTTP, Public Reverse-Proxy HTTPS) with priority ordering and `ServerId` verification (`/System/Info/Public`).
+   - **Steady-state playback preservation**: keeps the current healthy route during active playback to avoid unnecessary stream resets; automatically fails over and resumes position/tracks when playback stalls or loses connectivity.
+   - **Secure Config Sharing (QR / Text Code)**: exports multi-route lists and Danmaku display preferences with one click. Jellyfin login credentials are **never** exported. Plaintext codes always strip the `danmu-api` token; optionally carries the `danmu-api` token using **PBKDF2-HMAC-SHA256 + AES-256-GCM** authenticated encryption, and stores tokens exclusively in OS secure storage (`flutter_secure_storage`).
 
-<details close>
-  <summary>Tablet</summary>
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Dashboard.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Details.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Details_2.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Favourites.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Library.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Library_Search.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Resume_Tab.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Sync.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Settings.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Tablet/Player.png?raw=true" alt="Fladder" width="1280">   
-</details>
+2. **Dual-Source Automatic Danmaku Engine (`lib/danmaku/`)**
+   - **Source Priority**: checks `Jellyfin.Plugin.Danmu` local Bilibili XML (`/api/danmu/{itemId}/raw`) first; falls back asynchronously to a self-hosted `logvar/danmu-api` instance (`POST /{token}/api/v2/match` → `GET /{token}/api/v2/comment/{episodeId}?format=json`) without blocking video startup.
+   - Rendered via `canvas_danmaku` explicitly layered between the `media_kit` (`libmpv`) video surface and player controls, coexisting cleanly with `.ass` / `.srt` subtitles (configurable bottom subtitle avoidance zone, speed scaling, density cap, keyword/regex filters, per-episode time offset, and manual episode re-matching).
 
-<details close>
-  <summary>Television</summary>
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Television/Dashboard.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Television/Details.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Television/Favourites.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Television/Library.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Television/Library_Search.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Television/Sync.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Television/Settings.png?raw=true" alt="Fladder" width="1280">  
-   <img src="https://github.com/DonutWare/Fladder/blob/develop/assets/marketing/screenshots/Television/Player.png?raw=true" alt="Fladder" width="1280">   
-</details>
+3. **Jellyfin 10.10.7 Native SyncPlay (`lib/syncplay/`)**
+   - Strict Jellyfin `10.10.7` protocol implementation: `GET /GetUtcTime` median clock offset sync, `POST /SyncPlay/Ping` RTT reporting, raw WebSocket `SendCommand` & `GroupUpdate` dispatching, `ItemId` vs `PlaylistItemId` queue tracking, buffering barrier, drift correction (`> 1000ms` hard seek + Danmaku clear/re-anchor), and foreground/WS reconnect recovery via `GET /SyncPlay/List` + `POST /SyncPlay/Join`.
+   - Interoperates with official `jellyfin-web` SyncPlay rooms as well as other Fladder Danmu clients.
 
-Web/Desktop [try out the web build!](https://DonutWare.github.io/Fladder)
-> [!NOTE]
-> The GitHub hosted web build only allows `https` connections. This is a limitation on GitHub's end, for self-hosted versions `http` works fine.
+4. **Shared Playback Core (`lib/playback_core/`)**
+   - High-precision monotonic playback timeline extrapolation and serialized command coordinator preventing feedback loops between local controls, OS media keys, Danmaku scheduling, and SyncPlay commands.
 
-## Planned Features
+---
 
-* Chromecast support
-* Improved dPad navigation for non-tv devices
-* [And more???](https://github.com/DonutWare/Fladder/discussions/categories/ideas)
+## Downloads & Platform Notes
 
-## Download
+Pre-built artifacts are produced via GitHub Actions ([Build 3 Platforms](.github/workflows/release-3platforms.yml)):
 
-The latest executables for Windows, macOS, Linux, iOS, Android and Web can be found on the [releases page](https://github.com/DonutWare/Fladder/releases).
+| Platform | Output Artifact | Notes |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `FladderDanmu-Windows-*-Portable.zip` & `FladderDanmu-Windows-*-Setup.exe` | Isolated Inno Setup `AppId`, install dir (`%LOCALAPPDATA%\Programs\FladderDanmu`), data dir, and `fladderdanmu://` URI scheme. |
+| **Android (arm64-v8a)** | `FladderDanmu-Android-*-release-arm64-v8a.apk` | `production` flavor, `applicationId: io.personal.fladderdanmu`, signed with a persistent release keystore in Actions Secrets. |
+| **iOS (15.0+)** | `FladderDanmu-iOS-*-Unsigned.ipa` | `production` flavor unsigned IPA; see [iOS Sideload & Renewal Guide](docs/ios-sideload-guide.md). |
 
-You can pull the Docker version using the following tags: ```ghcr.io/donutware/fladder:latest```. or ```ghcr.io/donutware/fladder-rootless:latest```
+---
 
-*Platform-specific installation and usage instructions can be found [here](https://github.com/DonutWare/Fladder/blob/develop/INSTALL.md).*
+## Privacy & Security
 
-<a href='https://play.google.com/store/apps/details?id=nl.jknaapen.fladder&pcampaignid=pcampaignidMKT-Other-global-all-co-prtnr-py-PartBadge-Mar2515-1'><img alt='Get it on Google Play' src='https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png' width=250 align='middle'/></a>
-<a href='https://flathub.org/apps/nl.jknaapen.fladder'><img alt='Get it on Flathub' src='https://flathub.org/api/badge?locale=en' width=192 align='middle'/></a>
+- This repository contains **no personal server URLs, LAN/VPN IP addresses, domain names, Jellyfin ServerIds, tokens, or signing keystores**.
+- Sensitive tokens (`danmu-api` token) are stored in system secure storage (Android Keystore / iOS Keychain / Windows Credential Manager) and redacted from diagnostic logs.
+- Use `media_kit (libmpv)` as the player backend (default) to ensure Danmaku overlay rendering works consistently across Windows, Android, and iOS fullscreen playback.
 
-> [!WARNING]
-> (Windows) Some flutter applications are marked as false positives by windows defender for more info see [this issue](https://github.com/DonutWare/Fladder/issues/197#issuecomment-2568906874).
+---
 
-## How to Contribute
-Interested in contributing? Here are a couple of ways you can help:
+## Development & Upstream Maintenance
 
-### 🐛 Reporting Bugs
-- Before reporting a bug, **please ensure** that the issue hasn't been reported already.
-- When submitting a bug report, provide detailed steps on how the bug can be reproduced. This will help us to understand and fix the issue faster.
-- Bug reports are appreciated and very helpful!
+- **Flutter SDK**: pinned in `.fvmrc` (`3.50.1`).
+- **Verification commands**:
+  ```bash
+  dart format --output=none --set-exit-if-changed lib/playback_core lib/network_routes lib/danmaku lib/syncplay
+  flutter analyze --no-pub
+  flutter test --no-pub test/pip_manager_test.dart test/playback_core test/network_routes test/danmaku test/syncplay
+  ```
+- See [Upstream Sync Guide](docs/upstream-sync-guide.md) for the exact minimal upstream hook inventory and rebase/merge instructions.
 
-### 🚀 Submitting Pull Requests
-- **Pull requests are always welcome!** 
-- For new features or large changes, please open a discussion or issue first to ensure that no one else is already working on it.
-- **Keep pull requests short and focused**: try to avoid fixing multiple issues in a single pull request. This helps make the review process smoother and quicker.
+---
 
-### 🌐 Translations 
-<a href="https://hosted.weblate.org/engage/fladder/">
-<img src="https://hosted.weblate.org/widget/fladder/fladder/multi-auto.svg" alt="Translation status" />
-</a>
+## Credits & License
 
-Thank you for helping to make this project better! 🙌
+This project is based on **[Fladder](https://github.com/DonutWare/Fladder)** by DonutWare and its contributors, and incorporates open-source libraries including [Flutter](https://flutter.dev/), [media_kit](https://github.com/media-kit/media-kit), [canvas_danmaku](https://pub.dev/packages/canvas_danmaku), [cryptography](https://pub.dev/packages/cryptography), and [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage).
 
-
-## Credits
-
-This software uses the following open source packages:
-- [Flutter](https://flutter.dev/)
-
-## License
-
-This project is licensed under the GNU General Public License v3.0. More information about the license can be found in [this file](https://github.com/DonutWare/Fladder/blob/develop/LICENSE).
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — the same license as upstream Fladder. Full license text is preserved in [LICENSE](LICENSE). All distributed binaries correspond directly to the source code in this repository.

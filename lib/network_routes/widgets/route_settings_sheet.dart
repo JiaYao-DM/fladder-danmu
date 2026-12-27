@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 
+import 'package:fladder/danmaku/providers/danmaku_controller_provider.dart';
 import 'package:fladder/network_routes/models/server_route_profile.dart';
 import 'package:fladder/network_routes/providers/route_profile_provider.dart';
 import 'package:fladder/network_routes/services/config_share_codec.dart';
@@ -320,6 +321,9 @@ class _RouteSettingsSheetState extends ConsumerState<RouteSettingsSheet> {
     final token = await ref
         .read(secureTokenStoreProvider)
         .readDanmuToken(profile.serverId);
+    final danmakuPrefs = ref
+        .read(danmakuSettingsProvider)
+        .toShareablePreferences();
 
     Future<void> buildCode(StateSetter setDialogState) async {
       final bundle = ShareableConfigBundle(
@@ -327,6 +331,7 @@ class _RouteSettingsSheetState extends ConsumerState<RouteSettingsSheet> {
         serverName: profile.serverName,
         jellyfinRoutes: profile.jellyfinRoutes,
         danmuApiRoutes: profile.danmuApiRoutes,
+        danmakuPreferences: danmakuPrefs,
         danmuApiToken: includeEncryptedToken ? token : null,
       );
 
@@ -368,6 +373,7 @@ class _RouteSettingsSheetState extends ConsumerState<RouteSettingsSheet> {
               serverName: profile.serverName,
               jellyfinRoutes: profile.jellyfinRoutes,
               danmuApiRoutes: profile.danmuApiRoutes,
+              danmakuPreferences: danmakuPrefs,
             );
             generatedCode = ConfigShareCodec.encodePlain(bundle);
           }
@@ -535,6 +541,13 @@ class _RouteSettingsSheetState extends ConsumerState<RouteSettingsSheet> {
                           bundle,
                           fallbackServerId: fallbackServerId,
                         );
+                    if (bundle.danmakuPreferences.isNotEmpty) {
+                      await ref
+                          .read(danmakuSettingsProvider.notifier)
+                          .importShareablePreferences(
+                            bundle.danmakuPreferences,
+                          );
+                    }
                     if (ctx.mounted) Navigator.of(ctx).pop(true);
                   } on ConfigShareFormatException catch (e) {
                     setDialogState(() => errorText = e.message);

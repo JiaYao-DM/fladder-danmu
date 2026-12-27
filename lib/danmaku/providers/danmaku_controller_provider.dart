@@ -84,6 +84,11 @@ class DanmakuSettingsNotifier extends Notifier<DanmakuSettings> {
       return s.copyWith(itemOffsetsMs: map);
     });
   }
+
+  Future<void> importShareablePreferences(Map<String, dynamic> prefs) {
+    if (prefs.isEmpty) return Future.value();
+    return update((s) => s.applyShareablePreferences(prefs));
+  }
 }
 
 final danmakuSettingsProvider =
