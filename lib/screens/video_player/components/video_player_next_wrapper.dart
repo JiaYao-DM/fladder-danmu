@@ -297,6 +297,16 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
                             ),
                             child: widget.video,
                           ),
+                          if (widget.overlays.isNotEmpty)
+                            Positioned.fill(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(show ? 16 : 0),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: widget.overlays,
+                                ),
+                              ),
+                            ),
                           widget.controlsBuilder(show),
                         ],
                       ),

@@ -12,6 +12,8 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
 
+import 'package:fladder/danmaku/providers/danmaku_controller_provider.dart';
+import 'package:fladder/danmaku/widgets/danmaku_settings_drawer.dart';
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/items/chapters_model.dart';
 import 'package:fladder/models/items/media_segments_model.dart';
@@ -367,6 +369,40 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                           ],
                         ),
                       ),
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final dmEnabled = ref.watch(danmakuSettingsProvider.select((s) => s.enabled));
+                        final dmStatus = ref.watch(danmakuSessionProvider.select((s) => s.statusLabel));
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Tooltip(
+                              message: dmEnabled ? '关闭弹幕（$dmStatus）' : '开启弹幕',
+                              child: IconButton(
+                                onPressed: () {
+                                  resetTimer();
+                                  ref.read(danmakuSettingsProvider.notifier).toggleEnabled();
+                                },
+                                icon: Icon(
+                                  dmEnabled ? Icons.subtitles : Icons.subtitles_off_outlined,
+                                  color: dmEnabled ? Theme.of(context).colorScheme.primary : null,
+                                ),
+                              ),
+                            ),
+                            Tooltip(
+                              message: '弹幕设置（$dmStatus）',
+                              child: IconButton(
+                                onPressed: () {
+                                  resetTimer();
+                                  showDanmakuSettingsSheet(context);
+                                },
+                                icon: const Icon(Icons.tune),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                     if (initInputDevice == InputDevice.touch)
                       Align(
                         alignment: Alignment.centerRight,
