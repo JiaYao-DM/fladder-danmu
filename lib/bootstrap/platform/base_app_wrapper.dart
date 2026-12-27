@@ -24,6 +24,7 @@ import 'package:fladder/routes/auto_router.dart';
 import 'package:fladder/routes/auto_router.gr.dart';
 import 'package:fladder/screens/login/lock_screen.dart';
 import 'package:fladder/services/notification_service.dart';
+import 'package:fladder/syncplay/providers/syncplay_provider.dart';
 import 'package:fladder/wrappers/players/native_player.dart';
 
 typedef PlatformAppBuilder = Widget Function(
@@ -126,6 +127,13 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && ref.read(userProvider) != null) {
+      final sp = ref.read(syncPlayProvider);
+      if (sp.inGroup) {
+        unawaited(ref.read(syncPlayProvider.notifier).recoverAfterResume());
+      }
+    }
+
     final ignoreLifeCycle = ref.read(lockScreenActiveProvider) ||
         ref.read(userProvider) == null ||
         ref.read(videoPlayerProvider).lastState?.playing == true ||

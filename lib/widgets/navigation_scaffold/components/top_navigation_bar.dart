@@ -16,6 +16,7 @@ import 'package:fladder/widgets/navigation_scaffold/components/adaptive_fab.dart
 import 'package:fladder/widgets/navigation_scaffold/components/background_image.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/navigation_button.dart';
+import 'package:fladder/syncplay/widgets/syncplay_capsule.dart';
 import 'package:fladder/widgets/navigation_scaffold/components/settings_user_icon.dart';
 import 'package:fladder/widgets/shared/horizontal_list.dart';
 
@@ -215,6 +216,7 @@ class TopNavigationBar extends ConsumerWidget {
                                 ),
                               ),
                             ),
+                            const ExcludeFocusTraversal(child: SyncPlayAppBarButton()),
                             NavigationButton(
                               label: context.localized.settings,
                               selected: currentLocation.contains(const SettingsRoute().routeName),

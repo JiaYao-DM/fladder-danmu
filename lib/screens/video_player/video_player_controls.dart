@@ -15,6 +15,7 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:fladder/danmaku/providers/danmaku_controller_provider.dart';
 import 'package:fladder/danmaku/widgets/danmaku_settings_drawer.dart';
 import 'package:fladder/models/item_base_model.dart';
+import 'package:fladder/syncplay/widgets/syncplay_capsule.dart';
 import 'package:fladder/models/items/chapters_model.dart';
 import 'package:fladder/models/items/media_segments_model.dart';
 import 'package:fladder/models/items/media_streams_model.dart';
@@ -369,6 +370,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                           ],
                         ),
                       ),
+                    SyncPlayCapsule(onTapBeforeOpen: resetTimer),
                     Consumer(
                       builder: (context, ref, _) {
                         final dmEnabled = ref.watch(danmakuSettingsProvider.select((s) => s.enabled));

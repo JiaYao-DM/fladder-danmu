@@ -56,6 +56,35 @@ class JellyfinUserDataChanged extends JellyfinWebSocketEvent {
 
 class JellyfinWebSocketReconnected extends JellyfinWebSocketEvent {}
 
+sealed class SyncPlayWebSocketEvent {}
+
+/// Raw `SyncPlayGroupUpdate` envelope carrying untouched JSON `Data` so
+/// `SyncPlayMessageParser` can dispatch by `Type` without losing fields to the
+/// empty generated `GroupUpdate` OpenAPI stub.
+class JellyfinSyncPlayGroupUpdate extends SyncPlayWebSocketEvent {
+  JellyfinSyncPlayGroupUpdate({required this.rawData});
+
+  final Map<String, dynamic> rawData;
+}
+
+/// Raw `SyncPlayCommand` envelope (`Unpause` / `Pause` / `Seek` / `Stop`).
+class JellyfinSyncPlayCommand extends SyncPlayWebSocketEvent {
+  JellyfinSyncPlayCommand({required this.rawData});
+
+  final Map<String, dynamic> rawData;
+}
+
+final StreamController<SyncPlayWebSocketEvent> _syncPlayWsBus =
+    StreamController<SyncPlayWebSocketEvent>.broadcast();
+
+/// Dedicated broadcast stream for SyncPlay WebSocket events so upstream
+/// exhaustive `switch` statements on [JellyfinWebSocketEvent] stay untouched.
+final syncPlayWebSocketEventsProvider = StreamProvider<SyncPlayWebSocketEvent>((ref) {
+  // Ensure the primary Jellyfin WebSocket stays active while listening.
+  ref.watch(jellyfinWebSocketProvider);
+  return _syncPlayWsBus.stream;
+});
+
 String _normalizeId(String id) => id.replaceAll('-', '').toLowerCase();
 
 final jellyfinWebSocketConnectedProvider = StateProvider<bool>((ref) => false);
@@ -146,6 +175,16 @@ class _JellyfinWebSocket {
         case SessionMessageType.userdatachanged:
           final data = UserDataChangedMessage.fromJson(json).data;
           if (data != null) _events.add(_userDataChanged(data));
+        case SessionMessageType.syncplaygroupupdate:
+          final rawData = json['Data'];
+          if (rawData is Map<String, dynamic> && !_syncPlayWsBus.isClosed) {
+            _syncPlayWsBus.add(JellyfinSyncPlayGroupUpdate(rawData: rawData));
+          }
+        case SessionMessageType.syncplaycommand:
+          final rawData = json['Data'];
+          if (rawData is Map<String, dynamic> && !_syncPlayWsBus.isClosed) {
+            _syncPlayWsBus.add(JellyfinSyncPlayCommand(rawData: rawData));
+          }
         default:
       }
     } catch (_) {}
