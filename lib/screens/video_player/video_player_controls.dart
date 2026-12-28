@@ -15,6 +15,8 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:fladder/danmaku/providers/danmaku_controller_provider.dart';
 import 'package:fladder/danmaku/widgets/danmaku_settings_drawer.dart';
 import 'package:fladder/models/item_base_model.dart';
+import 'package:fladder/playback_core/playback_gesture_math.dart';
+import 'package:fladder/syncplay/providers/syncplay_provider.dart';
 import 'package:fladder/syncplay/widgets/syncplay_capsule.dart';
 import 'package:fladder/models/items/chapters_model.dart';
 import 'package:fladder/models/items/media_segments_model.dart';
@@ -35,6 +37,7 @@ import 'package:fladder/screens/video_player/components/video_player_controls_ex
 import 'package:fladder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:fladder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:fladder/screens/video_player/components/video_player_screenshot_indicator.dart';
+import 'package:fladder/screens/video_player/components/video_player_scrub_overlay.dart';
 import 'package:fladder/screens/video_player/components/video_player_seek_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_speed_indicator.dart';
 import 'package:fladder/screens/video_player/components/video_player_subtitle_offset_indicator.dart';
@@ -59,7 +62,7 @@ class DesktopControls extends ConsumerStatefulWidget {
   ConsumerState<ConsumerStatefulWidget> createState() => _DesktopControlsState();
 }
 
-class _DesktopControlsState extends ConsumerState<DesktopControls> {
+class _DesktopControlsState extends ConsumerState<DesktopControls> with WidgetsBindingObserver {
   final GlobalKey _bottomControlsKey = GlobalKey();
 
   late final initInputDevice = AdaptiveLayout.inputDeviceOf(context);
@@ -78,6 +81,16 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
 
   bool _speedBoostActive = false;
   double? _originalSpeed;
+  double _speedBoostCurrentRate = 2.0;
+  bool _syncPlaySpeedLockedNotice = false;
+  Timer? _syncPlaySpeedNoticeTimer;
+
+  bool _hDragActive = false;
+  bool _hDragCancelled = false;
+  Duration _hDragStartPosition = Duration.zero;
+  Duration _hDragTargetPosition = Duration.zero;
+  Duration _hDragDuration = Duration.zero;
+  Offset? _hDragStartGlobal;
 
   Offset? _doubleTapPosition;
 
@@ -98,13 +111,24 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     timer.reset();
     _lastSelectedSubtitleIndex = null;
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _deactivateSpeedBoost();
+      _cancelHorizontalScrub();
+    }
+  }
+
+  @override
   void dispose() {
-    _deactivateSpeedBoost();
+    WidgetsBinding.instance.removeObserver(this);
+    _syncPlaySpeedNoticeTimer?.cancel();
+    _deactivateSpeedBoost(updateState: false);
     super.dispose();
   }
 
@@ -176,7 +200,19 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                                       ? () => fullScreenHelper.toggleFullScreen(ref)
                                       : _handleDoubleTapSeek,
                                   onLongPressStart: initInputDevice == InputDevice.touch ? _handleLongPressStart : null,
+                                  onLongPressMoveUpdate:
+                                      initInputDevice == InputDevice.touch ? _handleLongPressMoveUpdate : null,
                                   onLongPressEnd: initInputDevice == InputDevice.touch ? _handleLongPressEnd : null,
+                                  onLongPressCancel:
+                                      initInputDevice == InputDevice.touch ? _handleLongPressCancel : null,
+                                  onHorizontalDragStart:
+                                      initInputDevice == InputDevice.touch ? _handleHorizontalDragStart : null,
+                                  onHorizontalDragUpdate:
+                                      initInputDevice == InputDevice.touch ? _handleHorizontalDragUpdate : null,
+                                  onHorizontalDragEnd:
+                                      initInputDevice == InputDevice.touch ? _handleHorizontalDragEnd : null,
+                                  onHorizontalDragCancel:
+                                      initInputDevice == InputDevice.touch ? _handleHorizontalDragCancel : null,
                                   onVerticalDragStart:
                                       initInputDevice == InputDevice.touch ? _handleVerticalDragStart : null,
                                   onVerticalDragUpdate:
@@ -216,7 +252,26 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                             const VideoPlayerVolumeIndicator(),
                             const VideoPlayerSubtitleOffsetIndicator(),
                             const VideoPlayerBrightnessIndicator(),
-                            const VideoPlayerSpeedIndicator(),
+                            Opacity(
+                              opacity: _speedBoostActive ? 0.0 : 1.0,
+                              child: const VideoPlayerSpeedIndicator(),
+                            ),
+                            VideoPlayerScrubOverlay(
+                              visible: _hDragActive,
+                              startPosition: _hDragStartPosition,
+                              targetPosition: _hDragTargetPosition,
+                              duration: _hDragDuration,
+                              cancelled: _hDragCancelled,
+                              trickPlay: ref.watch(playBackModel.select((value) => value?.trickPlay)),
+                            ),
+                            VideoPlayerSpeedBoostBanner(
+                              active: _speedBoostActive,
+                              currentRate: _speedBoostCurrentRate,
+                              baseBoostRate: ref.watch(
+                                videoPlayerSettingsProvider.select((value) => value.speedBoostRate),
+                              ),
+                              syncPlayLockedNotice: _syncPlaySpeedLockedNotice,
+                            ),
                             const VideoPlayerScreenshotIndicator(),
                             Consumer(
                               builder: (context, ref, child) {
@@ -968,13 +1023,34 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     final settings = ref.read(videoPlayerSettingsProvider);
     if (!settings.enableSpeedBoost) return;
 
+    if (ref.read(syncPlayProvider).inGroup) {
+      _showSyncPlaySpeedLockedNotice();
+      return;
+    }
+
     _originalSpeed = ref.read(playbackRateProvider);
     _speedBoostActive = true;
+    _speedBoostCurrentRate = settings.speedBoostRate;
     ref.read(videoPlayerProvider).setSpeed(settings.speedBoostRate);
     ref.read(playbackRateProvider.notifier).state = settings.speedBoostRate;
+    if (mounted) {
+      setState(() {});
+    }
   }
 
-  void _deactivateSpeedBoost() {
+  void _updateSpeedBoostRate(double nextRate) {
+    if (!_speedBoostActive) return;
+    if ((nextRate - _speedBoostCurrentRate).abs() < 0.01) return;
+    _speedBoostCurrentRate = nextRate;
+    ref.read(videoPlayerProvider).setSpeed(nextRate);
+    ref.read(playbackRateProvider.notifier).state = nextRate;
+    HapticFeedback.selectionClick();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _deactivateSpeedBoost({bool updateState = true}) {
     if (!_speedBoostActive) return;
 
     _speedBoostActive = false;
@@ -983,6 +1059,21 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       ref.read(playbackRateProvider.notifier).state = _originalSpeed!;
       _originalSpeed = null;
     }
+    if (updateState && mounted) {
+      setState(() {});
+    }
+  }
+
+  void _showSyncPlaySpeedLockedNotice() {
+    _syncPlaySpeedNoticeTimer?.cancel();
+    if (mounted) {
+      setState(() => _syncPlaySpeedLockedNotice = true);
+    }
+    _syncPlaySpeedNoticeTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _syncPlaySpeedLockedNotice = false);
+      }
+    });
   }
 
   // --- Keyboard Speed Boost Handler (Desktop) ---
@@ -1038,12 +1129,105 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     final settings = ref.read(videoPlayerSettingsProvider);
     final isPlaying = ref.read(mediaPlaybackProvider.select((value) => value.playing));
     if (settings.enableSpeedBoost && isPlaying) {
+      HapticFeedback.lightImpact();
       _activateSpeedBoost();
     }
   }
 
+  void _handleLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
+    if (!_speedBoostActive) return;
+    final baseRate = ref.read(videoPlayerSettingsProvider.select((value) => value.speedBoostRate));
+    final nextRate = PlaybackGestureMath.resolveLongPressBoostRate(
+      baseBoostRate: baseRate,
+      horizontalOffsetPx: details.localOffsetFromOrigin.dx,
+      currentRate: _speedBoostCurrentRate,
+    );
+    _updateSpeedBoostRate(nextRate);
+  }
+
   void _handleLongPressEnd(LongPressEndDetails details) {
     _deactivateSpeedBoost();
+  }
+
+  void _handleLongPressCancel() {
+    _deactivateSpeedBoost();
+  }
+
+  void _handleHorizontalDragStart(DragStartDetails details) {
+    if (_speedBoostActive) return;
+    final size = MediaQuery.sizeOf(context);
+    if (!PlaybackGestureMath.isInsideGestureSafeVerticalBand(
+      dy: details.localPosition.dy,
+      viewportHeight: size.height,
+    )) {
+      _hDragActive = false;
+      return;
+    }
+
+    final playback = ref.read(mediaPlaybackProvider);
+    if (playback.duration <= Duration.zero) {
+      _hDragActive = false;
+      return;
+    }
+
+    timer.cancel();
+    setState(() {
+      _hDragActive = true;
+      _hDragCancelled = false;
+      _hDragStartPosition = playback.position;
+      _hDragTargetPosition = playback.position;
+      _hDragDuration = playback.duration;
+      _hDragStartGlobal = details.globalPosition;
+    });
+  }
+
+  void _handleHorizontalDragUpdate(DragUpdateDetails details) {
+    if (!_hDragActive || _hDragStartGlobal == null) return;
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final totalDx = details.globalPosition.dx - _hDragStartGlobal!.dx;
+    final totalDy = details.globalPosition.dy - _hDragStartGlobal!.dy;
+    final cancelled = PlaybackGestureMath.isHorizontalScrubCancelled(totalDeltaDy: totalDy);
+    final target = PlaybackGestureMath.computeHorizontalScrubTarget(
+      startPosition: _hDragStartPosition,
+      duration: _hDragDuration,
+      totalDeltaDx: totalDx,
+      viewportWidth: viewportWidth,
+    );
+    setState(() {
+      _hDragCancelled = cancelled;
+      _hDragTargetPosition = target;
+    });
+  }
+
+  void _handleHorizontalDragEnd(DragEndDetails details) {
+    if (!_hDragActive) return;
+    final shouldCommit = !_hDragCancelled && (_hDragTargetPosition - _hDragStartPosition).abs() >= const Duration(seconds: 1);
+    final target = _hDragTargetPosition;
+    _cancelHorizontalScrub();
+    if (shouldCommit) {
+      ref.read(videoPlayerProvider).seek(target);
+    }
+    resetTimer();
+  }
+
+  void _handleHorizontalDragCancel() {
+    _cancelHorizontalScrub();
+    resetTimer();
+  }
+
+  void _cancelHorizontalScrub() {
+    if (!_hDragActive) return;
+    if (mounted) {
+      setState(() {
+        _hDragActive = false;
+        _hDragCancelled = false;
+        _hDragStartGlobal = null;
+      });
+    } else {
+      _hDragActive = false;
+      _hDragCancelled = false;
+      _hDragStartGlobal = null;
+    }
   }
 
   Future<void> _handleVerticalDragStart(DragStartDetails details) async {

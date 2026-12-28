@@ -119,10 +119,12 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
             color: Colors.black,
             child: GestureDetector(
               onScaleUpdate: (details) {
-                lastScale = details.scale;
+                if (details.pointerCount >= 2) {
+                  lastScale = details.scale;
+                }
               },
               onScaleEnd: (details) {
-                if (lastScale < 1.0) {
+                if (lastScale > 0.0 && lastScale < 1.0) {
                   ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
                 } else if (lastScale > 1.0) {
                   ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: context);

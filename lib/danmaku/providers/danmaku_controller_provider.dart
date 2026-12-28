@@ -10,8 +10,10 @@ import 'package:fladder/danmaku/models/danmaku_comment.dart';
 import 'package:fladder/danmaku/models/danmaku_settings.dart';
 import 'package:fladder/danmaku/services/danmaku_repository.dart';
 import 'package:fladder/danmaku/services/danmaku_scheduler.dart';
+import 'package:fladder/danmaku/services/danmaku_smart_matcher.dart';
 import 'package:fladder/models/item_base_model.dart';
 import 'package:fladder/models/items/episode_model.dart';
+import 'package:fladder/models/items/movie_model.dart';
 import 'package:fladder/network_routes/providers/route_profile_provider.dart';
 import 'package:fladder/network_routes/services/secure_token_store.dart';
 import 'package:fladder/playback_core/playback_timeline.dart';
@@ -184,12 +186,14 @@ class DanmakuSessionState {
     final t = track;
     if (t == null) return '未加载';
     if (t.hasComments) {
-      final prefix = switch (t.source) {
-        DanmakuSourceType.localXml => '本地 XML',
-        DanmakuSourceType.danmuApi => 'danmu-api',
-        DanmakuSourceType.cache => '本地缓存',
-        DanmakuSourceType.none => '弹幕',
-      };
+      final prefix =
+          t.sourceLabel ??
+          switch (t.source) {
+            DanmakuSourceType.localXml => '本地 XML',
+            DanmakuSourceType.danmuApi => 'danmu-api',
+            DanmakuSourceType.cache => '本地缓存',
+            DanmakuSourceType.none => '弹幕',
+          };
       return '$prefix · ${t.comments.length} 条';
     }
     return t.errorMessage ?? '暂无弹幕';
@@ -207,6 +211,33 @@ class DanmakuSessionState {
       track: clearTrack ? null : (track ?? this.track),
     );
   }
+}
+
+/// Builds structured media identity for multi-stage smart danmaku matching.
+DanmakuMediaQuery buildDanmakuMediaQuery(ItemBaseModel item) {
+  if (item is EpisodeModel) {
+    return DanmakuMediaQuery(
+      title: item.name,
+      seriesName: item.seriesName,
+      season: item.season,
+      episode: item.episode,
+      yearAired: item.overview.yearAired,
+      isMovie: false,
+    );
+  }
+  if (item is MovieModel) {
+    return DanmakuMediaQuery(
+      title: item.name,
+      originalTitle: item.originalTitle,
+      yearAired: item.overview.yearAired,
+      isMovie: true,
+    );
+  }
+  return DanmakuMediaQuery(
+    title: item.name,
+    yearAired: item.overview.yearAired,
+    isMovie: true,
+  );
 }
 
 /// Builds a clean filename string for `POST /{token}/api/v2/match`.
@@ -356,18 +387,24 @@ class DanmakuSessionNotifier extends Notifier<DanmakuSessionState> {
     String keyword,
   ) async {
     final danmuRoute = ref.read(activeDanmuApiRouteProvider);
+    final serverUrl = ref.read(serverUrlProvider) ?? '';
     final serverId = ref.read(userProvider)?.credentials.serverId ?? '';
-    if (danmuRoute == null || danmuRoute.baseUrl.isEmpty) return const [];
     final token = serverId.isNotEmpty
         ? await ref.read(secureTokenStoreProvider).readDanmuToken(serverId)
         : null;
-    return ref
-        .read(danmakuRepositoryProvider)
-        .searchEpisodes(
-          danmuApiBaseUrl: danmuRoute.baseUrl,
-          danmuApiToken: token,
-          animeKeyword: keyword,
-        );
+    final repo = ref.read(danmakuRepositoryProvider);
+    final candidates = repo.endpointResolver.resolveCandidates(
+      jellyfinBaseUrl: serverUrl,
+      manualBaseUrl: danmuRoute?.baseUrl,
+      manualToken: token,
+      allowAutoDiscovery: true,
+    );
+    if (candidates.isEmpty) return const [];
+    return repo.searchEpisodesAcrossCandidates(
+      candidates: candidates,
+      jellyfinBaseUrl: serverUrl,
+      animeKeyword: keyword,
+    );
   }
 
   Future<void> applyManualOverride(DanmakuMatchCandidate candidate) async {
@@ -446,11 +483,13 @@ class DanmakuSessionNotifier extends Notifier<DanmakuSessionState> {
       serverId: serverId,
       itemId: item.id,
       fileNameForMatch: buildDanmuMatchFileName(item),
+      mediaQuery: buildDanmakuMediaQuery(item),
       jellyfinBaseUrl: serverUrl,
       jellyfinHeaders: user.credentials.header(ref),
       danmuApiBaseUrl: danmuRoute?.baseUrl,
       danmuApiToken: danmuToken,
       manualOverride: manualOverride,
+      enableAutoDiscovery: true,
       danmuApiTimeout: Duration(
         milliseconds: (danmuRoute?.timeoutMs ?? 15000).clamp(3000, 30000),
       ),

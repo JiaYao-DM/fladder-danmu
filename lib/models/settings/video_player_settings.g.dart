@@ -54,7 +54,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   screensaver:
       $enumDecodeNullable(_$ScreensaverEnumMap, json['screensaver']) ??
       Screensaver.logo,
-  enableSpeedBoost: json['enableSpeedBoost'] as bool? ?? false,
+  enableSpeedBoost: json['enableSpeedBoost'] as bool? ?? true,
   speedBoostRate: (json['speedBoostRate'] as num?)?.toDouble() ?? 2.0,
   enableDoubleTapSeek: json['enableDoubleTapSeek'] as bool? ?? true,
   enableAdvancedVideoOptions:

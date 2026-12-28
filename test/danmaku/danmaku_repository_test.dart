@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 
 import 'package:fladder/danmaku/models/danmaku_comment.dart';
 import 'package:fladder/danmaku/services/danmaku_repository.dart';
+import 'package:fladder/danmaku/services/danmaku_smart_matcher.dart';
 
 void main() {
   const sampleXml =
@@ -178,6 +179,131 @@ void main() {
 
         final track = await future;
         expect(track.hasComments, isFalse);
+      },
+    );
+
+    test(
+      'zero-config auto-discovers /danmu-api and recovers via search/episodes when /match misses year',
+      () async {
+        final visited = <String>[];
+        const emptyMatch =
+            '{"errorCode":0,"success":true,"isMatched":false,"matches":[]}';
+        const hpSearchJson = '''
+{
+  "errorCode": 0,
+  "success": true,
+  "animes": [
+    {
+      "animeId": 257168,
+      "animeTitle": "哈利·波特20周年：回到霍格沃茨(2022)【电影】from 360",
+      "episodes": [
+        {"episodeId": 10690, "episodeTitle": "【youku】 哈利·波特20周年：回到霍格沃茨(2022)"}
+      ]
+    },
+    {
+      "animeId": 249414,
+      "animeTitle": "哈利·波特与魔法石(2020)【电影】from 360",
+      "episodes": [
+        {"episodeId": 10677, "episodeTitle": "【bilibili1】 哈利·波特与魔法石(2020)"}
+      ]
+    }
+  ]
+}''';
+
+        final repo = DanmakuRepository(
+          clientFactory: () => MockClient((req) async {
+            visited.add('${req.method} ${req.url}');
+            if (req.url.path == '/api/danmu/hp-1/raw') {
+              return http.Response('', 404);
+            }
+            if (req.method == 'POST' &&
+                req.url.path == '/danmu-api/api/v2/match') {
+              return http.Response.bytes(utf8.encode(emptyMatch), 200);
+            }
+            if (req.method == 'GET' &&
+                req.url.path == '/danmu-api/api/v2/search/episodes') {
+              return http.Response.bytes(utf8.encode(hpSearchJson), 200);
+            }
+            if (req.method == 'GET' &&
+                req.url.path == '/danmu-api/api/v2/comment/10677') {
+              return http.Response.bytes(utf8.encode(commentJson), 200);
+            }
+            return http.Response('not found', 404);
+          }),
+        );
+
+        final track = await repo.loadTrack(
+          const DanmakuLookupRequest(
+            serverId: 'srv-https',
+            itemId: 'hp-1',
+            fileNameForMatch: '哈利·波特与魔法石 (2001).mkv',
+            mediaQuery: DanmakuMediaQuery(
+              title: '哈利·波特与魔法石',
+              originalTitle: "Harry Potter and the Philosopher's Stone",
+              yearAired: 2001,
+              isMovie: true,
+            ),
+            jellyfinBaseUrl: 'https://jf.example.invalid',
+            jellyfinHeaders: {'authorization': 'MediaBrowser Token="t"'},
+            // Intentionally NO manual danmuApiBaseUrl or token!
+            useIsolateParsing: false,
+          ),
+        );
+
+        expect(track.hasComments, isTrue);
+        expect(track.matchedEpisodeId, 10677);
+        expect(track.sourceLabel, contains('自动发现'));
+        expect(
+          repo.endpointResolver
+              .getCachedFor('https://jf.example.invalid')
+              ?.baseUrl,
+          'https://jf.example.invalid/danmu-api',
+        );
+      },
+    );
+
+    test(
+      'auto-discovery falls through from /danmu-api 404 to LAN :9321 automatically',
+      () async {
+        final repo = DanmakuRepository(
+          clientFactory: () => MockClient((req) async {
+            if (req.url.path == '/api/danmu/lan-1/raw') {
+              return http.Response('', 404);
+            }
+            if (req.url.port == 8096 && req.url.path.startsWith('/danmu-api')) {
+              return http.Response('not found', 404);
+            }
+            if (req.url.port == 9321 && req.url.path == '/api/v2/match') {
+              return http.Response.bytes(utf8.encode(matchJson), 200);
+            }
+            if (req.url.port == 9321 &&
+                req.url.path == '/api/v2/comment/10487') {
+              return http.Response.bytes(utf8.encode(commentJson), 200);
+            }
+            return http.Response('not found', 404);
+          }),
+        );
+
+        final track = await repo.loadTrack(
+          const DanmakuLookupRequest(
+            serverId: 'srv-lan',
+            itemId: 'lan-1',
+            fileNameForMatch: '庆余年 S01E01.mkv',
+            jellyfinBaseUrl: 'http://192.168.1.10:8096',
+            jellyfinHeaders: {'authorization': 'MediaBrowser Token="t"'},
+            useIsolateParsing: false,
+          ),
+        );
+
+        expect(track.hasComments, isTrue);
+        expect(track.matchedEpisodeId, 10487);
+        expect(track.sourceLabel, contains('局域网自动发现'));
+        expect(
+          repo.endpointResolver
+              .getCachedFor('http://192.168.1.10:8096')
+              ?.baseUrl,
+          'http://192.168.1.10:9321',
+        );
       },
     );
   });

@@ -62,7 +62,15 @@ class SharedUtility extends SharedHelper {
     try {
       _ref.read(clientSettingsProvider.notifier).initialize(clientSettings);
       _ref.read(homeSettingsProvider.notifier).state = homeSettings;
-      _ref.read(videoPlayerSettingsProvider.notifier).state = videoPlayerSettings;
+      var loadedVideoSettings = videoPlayerSettings;
+      if (sharedPreferences.getBool(SharedKeys.speedBoostDefaultMigratedKey) != true) {
+        if (!loadedVideoSettings.enableSpeedBoost) {
+          loadedVideoSettings = loadedVideoSettings.copyWith(enableSpeedBoost: true);
+          videoPlayerSettings = loadedVideoSettings;
+        }
+        await sharedPreferences.setBool(SharedKeys.speedBoostDefaultMigratedKey, true);
+      }
+      _ref.read(videoPlayerSettingsProvider.notifier).state = loadedVideoSettings;
       _ref.read(subtitleSettingsProvider.notifier).state = subtitleSettings;
       _ref.read(bookViewerSettingsProvider.notifier).state = bookViewSettings;
       _ref.read(photoViewSettingsProvider.notifier).state = photoViewSettings;
@@ -88,6 +96,7 @@ class SharedKeys {
   static const String _bookViewSettingsKey = 'bookViewSettings';
   static const String _photoViewSettingsKey = 'photoViewSettings';
   static const String lastSeenNotificationsKey = 'lastSeenNotifications';
+  static const String speedBoostDefaultMigratedKey = 'fladder_danmu_speed_boost_default_v1';
 
   final _keyChanged = StreamController<String>.broadcast();
 

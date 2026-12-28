@@ -45,6 +45,7 @@ class DanmakuTrack {
     required this.source,
     this.matchedTitle,
     this.matchedEpisodeId,
+    this.sourceLabel,
     DateTime? loadedAt,
     this.errorKind = DanmakuErrorKind.none,
     this.errorMessage,
@@ -56,11 +57,13 @@ class DanmakuTrack {
     DanmakuSourceType source = DanmakuSourceType.none,
     DanmakuErrorKind errorKind = DanmakuErrorKind.none,
     String? errorMessage,
+    String? sourceLabel,
   }) {
     return DanmakuTrack(
       itemId: itemId,
       comments: const [],
       source: source,
+      sourceLabel: sourceLabel,
       errorKind: errorKind,
       errorMessage: errorMessage,
     );
@@ -71,6 +74,7 @@ class DanmakuTrack {
   final DanmakuSourceType source;
   final String? matchedTitle;
   final int? matchedEpisodeId;
+  final String? sourceLabel;
   final DateTime loadedAt;
   final DanmakuErrorKind errorKind;
   final String? errorMessage;

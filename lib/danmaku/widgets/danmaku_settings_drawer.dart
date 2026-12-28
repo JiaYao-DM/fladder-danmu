@@ -6,6 +6,7 @@ import 'package:fladder/danmaku/models/danmaku_comment.dart';
 import 'package:fladder/danmaku/providers/danmaku_controller_provider.dart';
 import 'package:fladder/models/settings/video_player_settings.dart';
 import 'package:fladder/network_routes/providers/route_profile_provider.dart';
+import 'package:fladder/providers/api_provider.dart';
 import 'package:fladder/providers/settings/video_player_settings_provider.dart';
 import 'package:fladder/providers/user_provider.dart';
 import 'package:fladder/providers/video_player_provider.dart';
@@ -125,6 +126,14 @@ class _DanmakuSettingsPanelState extends ConsumerState<DanmakuSettingsPanel> {
       videoPlayerSettingsProvider.select((v) => v.wantedPlayer),
     );
     final danmuRoute = ref.watch(activeDanmuApiRouteProvider);
+    final serverUrl = ref.watch(serverUrlProvider) ?? '';
+    final autoDiscovered = serverUrl.isNotEmpty
+        ? ref
+              .read(danmakuRepositoryProvider)
+              .endpointResolver
+              .getCachedFor(serverUrl)
+        : null;
+    final canSearchDanmu = danmuRoute != null || serverUrl.isNotEmpty;
     final serverId = ref.watch(
       userProvider.select((u) => u?.credentials.serverId ?? ''),
     );
@@ -443,12 +452,22 @@ class _DanmakuSettingsPanelState extends ConsumerState<DanmakuSettingsPanel> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          if (danmuRoute == null)
+          if (!canSearchDanmu)
             const Text(
-              '尚未配置 danmu-api 线路，请先到「设置 → 多线路管理与配置分享」添加 danmu-api 地址与 Token。',
+              '请先连接 Jellyfin 服务器或配置 danmu-api 线路。',
               style: TextStyle(fontSize: 12),
             )
           else ...[
+            if (danmuRoute == null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  autoDiscovered != null
+                      ? '已自动发现：${autoDiscovered.displayLabel}'
+                      : '零配置模式：将自动探测同源 /danmu-api 或局域网 :9321（也可在多线路设置手动指定）',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             Row(
               children: [
                 Expanded(
